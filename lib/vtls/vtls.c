@@ -171,6 +171,24 @@ alpn_get_spec(http_majors allowed, bool use_alpn)
   return &ALPN_SPEC_H11;
 }
 #endif /* !CURL_DISABLE_HTTP || !CURL_DISABLE_PROXY */
+
+/* curl-impersonate: ALPS spec selection */
+#if !defined(CURL_DISABLE_HTTP) || !defined(CURL_DISABLE_PROXY)
+static const struct alpn_spec *
+alps_get_spec(http_majors allowed, bool use_alps)
+{
+  if(!use_alps)
+    return NULL;
+#ifdef USE_HTTP2
+  if(allowed & CURL_HTTP_V2x)
+    return &ALPN_SPEC_H2;
+#else
+  (void)allowed;
+#endif
+  return NULL;
+}
+#endif /* !CURL_DISABLE_HTTP || !CURL_DISABLE_PROXY */
+
 #endif /* USE_SSL */
 
 
@@ -215,6 +233,9 @@ match_ssl_primary_config(struct Curl_easy *data,
      curl_strequal(c1->cipher_list13, c2->cipher_list13) &&
      curl_strequal(c1->curves, c2->curves) &&
      curl_strequal(c1->signature_algorithms, c2->signature_algorithms) &&
+     /* curl-impersonate: match sig_hash_algs and cert_compression */
+     curl_strequal(c1->sig_hash_algs, c2->sig_hash_algs) &&
+     curl_strequal(c1->cert_compression, c2->cert_compression) &&
      curl_strequal(c1->CRLfile, c2->CRLfile) &&
      curl_strequal(c1->pinned_key, c2->pinned_key))
     return TRUE;
@@ -260,6 +281,9 @@ static bool clone_ssl_primary_config(struct ssl_primary_config *source,
   CLONE_STRING(pinned_key);
   CLONE_STRING(curves);
   CLONE_STRING(signature_algorithms);
+  /* curl-impersonate */
+  CLONE_STRING(sig_hash_algs);
+  CLONE_STRING(cert_compression);
   CLONE_STRING(CRLfile);
 #ifdef USE_TLS_SRP
   CLONE_STRING(username);
@@ -283,6 +307,9 @@ static void free_primary_ssl_config(struct ssl_primary_config *sslc)
   Curl_safefree(sslc->issuercert_blob);
   Curl_safefree(sslc->curves);
   Curl_safefree(sslc->signature_algorithms);
+  /* curl-impersonate */
+  Curl_safefree(sslc->sig_hash_algs);
+  Curl_safefree(sslc->cert_compression);
   Curl_safefree(sslc->CRLfile);
 #ifdef USE_TLS_SRP
   Curl_safefree(sslc->username);
@@ -308,6 +335,11 @@ CURLcode Curl_ssl_easy_config_complete(struct Curl_easy *data)
   data->set.ssl.primary.cert_blob = data->set.blobs[BLOB_CERT];
   data->set.ssl.primary.ca_info_blob = data->set.blobs[BLOB_CAINFO];
   data->set.ssl.primary.curves = data->set.str[STRING_SSL_EC_CURVES];
+  /* curl-impersonate */
+  data->set.ssl.primary.sig_hash_algs =
+    data->set.str[STRING_SSL_SIG_HASH_ALGS];
+  data->set.ssl.primary.cert_compression =
+    data->set.str[STRING_SSL_CERT_COMPRESSION];
 #ifdef USE_TLS_SRP
   data->set.ssl.primary.username = data->set.str[STRING_TLSAUTH_USERNAME];
   data->set.ssl.primary.password = data->set.str[STRING_TLSAUTH_PASSWORD];
@@ -459,7 +491,8 @@ static bool ssl_prefs_check(struct Curl_easy *data)
 }
 
 static struct ssl_connect_data *cf_ctx_new(struct Curl_easy *data,
-                                           const struct alpn_spec *alpn)
+                                           const struct alpn_spec *alpn,
+                                           const struct alpn_spec *alps)
 {
   struct ssl_connect_data *ctx;
 
@@ -470,6 +503,7 @@ static struct ssl_connect_data *cf_ctx_new(struct Curl_easy *data,
 
   ctx->ssl_impl = Curl_ssl;
   ctx->alpn = alpn;
+  ctx->alps = alps;
   Curl_bufq_init2(&ctx->earlydata, CURL_SSL_EARLY_MAX, 1, BUFQ_OPT_NO_SPARES);
   ctx->backend = calloc(1, ctx->ssl_impl->sizeof_ssl_backend_data);
   if(!ctx->backend) {
@@ -1664,10 +1698,13 @@ static CURLcode cf_ssl_create(struct Curl_cfilter **pcf,
   (void)conn;
   /* We only support ALPN for HTTP so far. */
   DEBUGASSERT(!conn->bits.tls_enable_alpn);
-  ctx = cf_ctx_new(data, NULL);
+  ctx = cf_ctx_new(data, NULL, NULL);
 #else
-  ctx = cf_ctx_new(data, alpn_get_spec(data->state.http_neg.wanted,
-                                       conn->bits.tls_enable_alpn));
+  ctx = cf_ctx_new(data,
+                   alpn_get_spec(data->state.http_neg.wanted,
+                                 conn->bits.tls_enable_alpn),
+                   alps_get_spec(data->state.http_neg.wanted,
+                                 conn->bits.tls_enable_alps));
 #endif
   if(!ctx) {
     result = CURLE_OUT_OF_MEMORY;
@@ -1719,6 +1756,7 @@ static CURLcode cf_ssl_proxy_create(struct Curl_cfilter **pcf,
   CURLcode result;
   /* ALPN is default, but if user explicitly disables it, obey */
   bool use_alpn = data->set.ssl_enable_alpn;
+  bool use_alps = conn->bits.tls_enable_alps;
   http_majors allowed = CURL_HTTP_V1x;
 
   (void)conn;
@@ -1729,7 +1767,8 @@ static CURLcode cf_ssl_proxy_create(struct Curl_cfilter **pcf,
   }
 #endif
 
-  ctx = cf_ctx_new(data, alpn_get_spec(allowed, use_alpn));
+  ctx = cf_ctx_new(data, alpn_get_spec(allowed, use_alpn),
+                   alps_get_spec(allowed, use_alps));
   if(!ctx) {
     result = CURLE_OUT_OF_MEMORY;
     goto out;

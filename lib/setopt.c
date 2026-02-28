@@ -54,6 +54,7 @@
 #include "tftp.h"
 #include "strdup.h"
 #include "escape.h"
+#include "slist.h"
 
 /* The last 3 #include files should be in this order */
 #include "curl_printf.h"
@@ -1332,6 +1333,18 @@ static CURLcode setopt_long(struct Curl_easy *data, CURLoption option,
   case CURLOPT_SSL_ENABLE_ALPN:
     data->set.ssl_enable_alpn = enabled;
     break;
+  case CURLOPT_SSL_ENABLE_ALPS:
+    data->set.ssl_enable_alps = enabled;
+    break;
+  case CURLOPT_SSL_ENABLE_TICKET:
+    data->set.ssl_enable_ticket = enabled;
+    break;
+  case CURLOPT_SSL_PERMUTE_EXTENSIONS:
+    data->set.ssl_permute_extensions = enabled;
+    break;
+  case CURLOPT_HTTP2_NO_SERVER_PUSH:
+    data->set.http2_no_server_push = enabled;
+    break;
   case CURLOPT_PATH_AS_IS:
     data->set.path_as_is = enabled;
     break;
@@ -1529,6 +1542,22 @@ static CURLcode setopt_pointers(struct Curl_easy *data, CURLoption option,
   CURLcode result = CURLE_OK;
   switch(option) {
 #ifndef CURL_DISABLE_HTTP
+  case CURLOPT_HTTPBASEHEADER:
+    /*
+     * curl-impersonate:
+     * Set a list of "base" headers. These will be merged with any headers
+     * set by CURLOPT_HTTPHEADER. curl-impersonate uses this option in order
+     * to set a list of default browser headers.
+     *
+     * Unlike CURLOPT_HTTPHEADER,
+     * the list is copied and can be immediately freed by the user.
+     */
+    curl_slist_free_all(data->state.base_headers);
+    data->state.base_headers =
+      Curl_slist_duplicate(va_arg(param, struct curl_slist *));
+    if(!data->state.base_headers)
+      result = CURLE_OUT_OF_MEMORY;
+    break;
 #ifndef CURL_DISABLE_FORM_API
   case CURLOPT_HTTPPOST:
     /*
@@ -2422,7 +2451,34 @@ static CURLcode setopt_cptr(struct Curl_easy *data, CURLoption option,
       return Curl_setstropt(&data->set.str[STRING_SSL_SIGNATURE_ALGORITHMS],
                             ptr);
     return CURLE_NOT_BUILT_IN;
+
+  case CURLOPT_SSL_SIG_HASH_ALGS:
+    /*
+     * curl-impersonate:
+     * Set the list of hash algorithms we want to use in the SSL connection.
+     * Specify comma-delimited list of algorithms to use.
+     */
+    return Curl_setstropt(&data->set.str[STRING_SSL_SIG_HASH_ALGS], ptr);
+
+  case CURLOPT_SSL_CERT_COMPRESSION:
+    /*
+     * curl-impersonate:
+     * Set the list of certificate compression algorithms we support in the
+     * TLS connection. Options are "zlib" and "brotli".
+     * See https://datatracker.ietf.org/doc/html/rfc8879
+     */
+    return Curl_setstropt(&data->set.str[STRING_SSL_CERT_COMPRESSION], ptr);
+
 #endif
+
+  case CURLOPT_HTTP2_PSEUDO_HEADERS_ORDER:
+    /*
+     * curl-impersonate:
+     * Set the order of HTTP/2 pseudo headers.
+     */
+    return Curl_setstropt(
+      &data->set.str[STRING_HTTP2_PSEUDO_HEADERS_ORDER], ptr);
+
 #ifdef USE_SSH
   case CURLOPT_SSH_PUBLIC_KEYFILE:
     /*
@@ -3047,6 +3103,7 @@ CURLcode Curl_vsetopt(struct Curl_easy *data, CURLoption option, va_list param)
     case CURLOPT_PROXYHEADER:
     case CURLOPT_CONNECT_TO:
       return setopt_slist(data, option, va_arg(param, struct curl_slist *));
+    case CURLOPT_HTTPBASEHEADER:   /* curl_slist * (copied) */
     case CURLOPT_HTTPPOST:         /* curl_httppost * */
     case CURLOPT_MIMEPOST:         /* curl_mime * */
     case CURLOPT_STDERR:           /* FILE * */

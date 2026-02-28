@@ -275,6 +275,8 @@ struct ssl_primary_config {
   char *password; /* TLS password (for, e.g., SRP) */
 #endif
   char *curves;          /* list of curves to use */
+  char *sig_hash_algs;   /* List of signature hash algorithms to use */
+  char *cert_compression;  /* List of certificate compression algorithms. */
   unsigned int version_max; /* max supported version the client wants to use */
   unsigned char ssl_options;  /* the CURLOPT_SSL_OPTIONS bitmask */
   unsigned char version;    /* what version the client wants to use */
@@ -412,6 +414,9 @@ struct ConnectBits {
   BIT(multiplex); /* connection is multiplexed */
   BIT(tcp_fastopen); /* use TCP Fast Open */
   BIT(tls_enable_alpn); /* TLS ALPN extension? */
+  BIT(tls_enable_alps); /* TLS ALPS extension? */
+  BIT(tls_enable_ticket); /* TLS session ticket extension? */
+  BIT(tls_permute_extensions); /* TLS extension permutations */
 #ifndef CURL_DISABLE_DOH
   BIT(doh);
 #endif
@@ -1121,6 +1126,9 @@ struct UrlState {
   struct store_netrc netrc;
 #endif
 
+  struct curl_slist *base_headers; /* curl-impersonate base headers */
+  struct curl_slist *merged_headers; /* curl-impersonate merged headers */
+
   /* Dynamically allocated strings, MUST be freed before this struct is
      killed. */
   struct dynamically_allocated_data {
@@ -1329,6 +1337,9 @@ enum dupstring {
   STRING_ECH_CONFIG,            /* CURLOPT_ECH_CONFIG */
   STRING_ECH_PUBLIC,            /* CURLOPT_ECH_PUBLIC */
   STRING_SSL_SIGNATURE_ALGORITHMS, /* CURLOPT_SSL_SIGNATURE_ALGORITHMS */
+  STRING_SSL_SIG_HASH_ALGS,     /* CURLOPT_SSL_SIG_HASH_ALGS */
+  STRING_SSL_CERT_COMPRESSION,  /* CURLOPT_SSL_CERT_COMPRESSION */
+  STRING_HTTP2_PSEUDO_HEADERS_ORDER, /* CURLOPT_HTTP2_PSEUDO_HEADERS_ORDER */
 
   /* -- end of null-terminated strings -- */
 
@@ -1635,6 +1646,9 @@ struct UserDefined {
   BIT(tcp_keepalive);  /* use TCP keepalives */
   BIT(tcp_fastopen);   /* use TCP Fast Open */
   BIT(ssl_enable_alpn);/* TLS ALPN extension? */
+  BIT(ssl_enable_alps);/* TLS ALPS extension? */
+  BIT(ssl_enable_ticket);/* TLS session ticket? */
+  BIT(ssl_permute_extensions);/* permute TLS extensions? */
   BIT(path_as_is);     /* allow dotdots? */
   BIT(pipewait);       /* wait for multiplex status before starting a new
                           connection */
@@ -1660,6 +1674,7 @@ struct UserDefined {
   BIT(ws_raw_mode);
   BIT(ws_no_auto_pong);
 #endif
+  BIT(http2_no_server_push); /* disable HTTP/2 server push */
 };
 
 #ifndef CURL_DISABLE_MIME

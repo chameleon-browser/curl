@@ -104,7 +104,9 @@ char *Curl_checkheaders(const struct Curl_easy *data,
   DEBUGASSERT(thislen);
   DEBUGASSERT(thisheader[thislen-1] != ':');
 
-  for(head = data->set.headers; head; head = head->next) {
+  /* curl-impersonate: use merged_headers if available (base + user headers) */
+  for(head = data->state.merged_headers ? data->state.merged_headers :
+      data->set.headers; head; head = head->next) {
     if(curl_strnequal(head->data, thisheader, thislen) &&
        Curl_headersep(head->data[thislen]) )
       return head->data;

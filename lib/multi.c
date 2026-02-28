@@ -243,7 +243,7 @@ struct Curl_multi *Curl_multi_handle(unsigned int xfer_table_size,
   Curl_llist_init(&multi->msglist, NULL);
 
   multi->multiplexing = TRUE;
-  multi->max_concurrent_streams = 100;
+  multi->max_concurrent_streams = 1000;
   multi->last_timeout_ms = -1;
 
   if(Curl_uint_bset_resize(&multi->process, xfer_table_size) ||

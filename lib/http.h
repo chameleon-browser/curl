@@ -265,6 +265,11 @@ void Curl_http_req_free(struct httpreq *req);
 CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
                              struct httpreq *req, struct Curl_easy *data);
 
+/*
+ * curl-impersonate: Merge base headers with user-supplied headers.
+ */
+CURLcode Curl_http_merge_headers(struct Curl_easy *data);
+
 /**
  * All about a core HTTP response, excluding body and trailers
  */
